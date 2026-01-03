@@ -1,6 +1,6 @@
 import { useMemo, useState, useCallback } from 'react';
 import { useTheme } from '../../../../hooks/useTheme';
-import { useNotesStore, useFoldersStore } from '@clutter/shared';
+import { useNotesStore, useFoldersStore, DAILY_NOTES_FOLDER_ID } from '@clutter/shared';
 import { PageTitleSection } from '../../shared/content-header';
 import { ListViewLayout } from '../../shared/list-view-layout';
 import { FolderGrid } from '../folder';
@@ -61,9 +61,9 @@ export const AllFoldersListView = ({
       (!note.folderId || !activeFolderIds.has(note.folderId))
     );
     
-    // Root-level folders
+    // Root-level folders (exclude Daily Notes - it has its own dedicated view)
     const rootFolders = folders
-      .filter((f) => !f.deletedAt && !f.parentId)
+      .filter((f) => !f.deletedAt && !f.parentId && f.id !== DAILY_NOTES_FOLDER_ID)
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
     
     // Build folder list with Cluttered first

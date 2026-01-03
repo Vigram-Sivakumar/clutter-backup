@@ -2,6 +2,7 @@ export * from './content-header';
 export * from './emoji';
 export * from './page-content';
 export * from './page-skeleton';
+export * from './note-card';
 export * from './notes-list';
 export * from './tags-list';
 export * from './list-view';

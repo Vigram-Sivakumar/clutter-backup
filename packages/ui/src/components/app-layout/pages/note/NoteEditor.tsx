@@ -14,8 +14,9 @@ import { FavouritesListView } from '../favourites';
 import { DeletedItemsListView } from '../deleted';
 import { AllTasksListView } from '../tasks';
 import { DailyNotesYearView, DailyNotesMonthView } from '../daily-notes';
+import { PlaygroundView } from '../playground';
 import { useBreadcrumbs, useBreadcrumbFolderIds } from './useBreadcrumbs';
-import { useNotesStore, useFoldersStore, useTagsStore, useConfirmation, CLUTTERED_FOLDER_ID, DAILY_NOTES_FOLDER_ID, type Note } from '@clutter/shared';
+import { useNotesStore, useFoldersStore, useTagsStore, useUIStateStore, useConfirmation, CLUTTERED_FOLDER_ID, DAILY_NOTES_FOLDER_ID, type Note } from '@clutter/shared';
 import { useTheme } from '../../../../hooks/useTheme';
 import { useUIPreferences } from '../../../../hooks/useUIPreferences';
 import { sizing } from '../../../../tokens/sizing';
@@ -165,8 +166,9 @@ export const NoteEditor = ({
     }
   }, [isHydrated, onHydrationChange]);
   
-  // Main view state
-  const [mainView, setMainView] = useState<MainView>({ type: 'editor' });
+  // Main view state - synced with UIStateStore for cross-component navigation
+  const mainView = useUIStateStore(state => state.mainView);
+  const setMainView = useUIStateStore(state => state.setMainView);
   
   // Target block ID for scrolling (e.g., when clicking on a task from sidebar)
   const [targetBlockId, setTargetBlockId] = useState<string | null>(null);
@@ -1278,6 +1280,8 @@ export const NoteEditor = ({
             onFolderClick={handleFolderClick}
             onTagClick={handleShowTagFilter}
           />
+        ) : mainView.type === 'playgroundView' ? (
+          <PlaygroundView />
         ) : mainView.type === 'folderView' ? (
           <FolderListView
             folderId={mainView.folderId}

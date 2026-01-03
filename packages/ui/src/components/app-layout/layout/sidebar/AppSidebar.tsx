@@ -1,5 +1,5 @@
 import { RefObject, ReactNode, useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { Keyboard, Sun, Moon, Settings, Plus, MoreVertical, Trash2, Pencil, PanelRight } from '../../../../icons';
+import { Keyboard, Sun, Moon, Settings, Plus, MoreVertical, Trash2, Pencil, PanelRight, Palette } from '../../../../icons';
 import { TertiaryButton, SecondaryButton, Button, DismissButton } from '../../../ui-buttons';
 import { ContextMenu } from '../../../ui-primitives';
 import { SidebarContainer } from './SidebarContainer';
@@ -253,6 +253,9 @@ export const AppSidebar = ({
   
   const isFavouriteTagsCollapsed = useUIStateStore(state => state.favouriteTagsCollapsed);
   const setFavouriteTagsCollapsed = useUIStateStore(state => state.setFavouriteTagsCollapsed);
+  
+  // Navigation
+  const setMainView = useUIStateStore(state => state.setMainView);
 
   // Drag and drop state
   const [draggedItem, setDraggedItem] = useState<{ 
@@ -1925,6 +1928,13 @@ export const AppSidebar = ({
               onClick: onShowKeyboardShortcuts,
               ref: keyboardButtonRef,
             },
+            // Add playground button (dev only)
+            ...(process.env.NODE_ENV === 'development' ? [{
+              id: 'playground',
+              icon: <Palette size={DESIGN.sizing.iconSize} />,
+              onClick: () => setMainView({ type: 'playgroundView' }),
+              title: 'Open Design Playground',
+            }] : []),
           ];
 
           return (
@@ -1970,7 +1980,7 @@ export const AppSidebar = ({
               )}
             </>
           );
-        }, [mode, onToggleTheme, onShowKeyboardShortcuts, keyboardButtonRef, isCollapsed])}
+        }, [mode, onToggleTheme, onShowKeyboardShortcuts, keyboardButtonRef, isCollapsed, setMainView])}
       </div>
 
       {/* Resize Handle - always shown for drag-to-expand functionality */}

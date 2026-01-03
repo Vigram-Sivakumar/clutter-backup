@@ -21,7 +21,8 @@ export type MainView =
   | { type: 'allTasksView' }
   | { type: 'deletedItemsView' }
   | { type: 'dailyNotesYearView'; year: string } // View all months in a specific year
-  | { type: 'dailyNotesMonthView'; year: string; month: string }; // View all notes in a specific month
+  | { type: 'dailyNotesMonthView'; year: string; month: string } // View all notes in a specific month
+  | { type: 'playgroundView' }; // Design playground for testing components (dev only)
 
 interface UIStateStore {
   // Sidebar
@@ -239,7 +240,10 @@ export const useUIStateStore = create<UIStateStore>()(
         }
         return { collapsedDailyNoteGroups: newSet };
       }),
-      isDailyNoteGroupCollapsed: (groupKey) => (state) => state.collapsedDailyNoteGroups.has(groupKey),
+      isDailyNoteGroupCollapsed: (groupKey) => {
+        const state = useUIStateStore.getState();
+        return state.collapsedDailyNoteGroups.has(groupKey);
+      },
       
       setSidebarCollapsedDailyNoteGroups: (groups) => set({ sidebarCollapsedDailyNoteGroups: groups }),
       toggleSidebarDailyNoteGroupCollapsed: (groupKey) => set((state) => {
@@ -251,7 +255,10 @@ export const useUIStateStore = create<UIStateStore>()(
         }
         return { sidebarCollapsedDailyNoteGroups: newSet };
       }),
-      isSidebarDailyNoteGroupCollapsed: (groupKey) => (state) => state.sidebarCollapsedDailyNoteGroups.has(groupKey),
+      isSidebarDailyNoteGroupCollapsed: (groupKey) => {
+        const state = useUIStateStore.getState();
+        return state.sidebarCollapsedDailyNoteGroups.has(groupKey);
+      },
       
       setHasManuallyToggledCluttered: (toggled) => set({ hasManuallyToggledCluttered: toggled }),
       setHasManuallyToggledDailyNotes: (toggled) => set({ hasManuallyToggledDailyNotes: toggled }),
