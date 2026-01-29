@@ -52,6 +52,39 @@ Manual `.create()` calls bypass blockId assignment, creating temporal identity g
 **Exceptions:**
 Use `// eslint-disable-next-line no-manual-block-create` for legitimate low-level operations (rare).
 
+---
+
+### `use-design-tokens`
+
+**Category:** Design System  
+**Severity:** Error
+
+Prevents hardcoded design values (colors, spacing, typography) that should use centralized tokens.
+
+**What it catches:**
+
+- ❌ Hex colors: `#fff`, `#131210`
+- ❌ RGB/RGBA: `rgb(250, 250, 248)`, `rgba(0, 0, 0, 0.5)`
+- ❌ Magic numbers: `padding: 8`, `fontSize: 16`
+- ❌ Hardcoded z-index: `zIndex: 1000`
+
+**What it enforces:**
+
+- ✅ Use color tokens from `@clutter/ui/tokens/colors`
+- ✅ Use spacing tokens from `@clutter/editor/tokens` (spacing.\*)
+- ✅ Use typography tokens from `@clutter/editor/tokens` (typography.\*)
+- ✅ Use z-index tokens from `@clutter/editor/tokens` (sizing.zIndex.\*)
+
+**Why this matters:**
+Hardcoded design values create inconsistencies, break theming, and make the design system impossible to maintain. All design values must come from centralized tokens to ensure consistency and enable theme switching.
+
+**Exceptions:**
+Use `// eslint-disable-next-line use-design-tokens` for:
+
+- Error fallback UIs (when theme system is unavailable)
+- System-standard colors (macOS window controls)
+- Third-party component props that require color strings
+
 ## How to Enable
 
 ### Option 1: Upgrade to ESLint 9+ (Recommended)
@@ -69,6 +102,7 @@ module.exports = {
   rules: {
     'editor/require-ui-safety-wrapper': 'error',
     'editor/no-manual-block-create': 'error',
+    'editor/use-design-tokens': 'error',
   },
 };
 ```
@@ -90,6 +124,7 @@ module.exports = {
   rules: {
     'local/require-ui-safety-wrapper': 'error',
     'local/no-manual-block-create': 'error',
+    'local/use-design-tokens': 'error',
   },
 };
 ```

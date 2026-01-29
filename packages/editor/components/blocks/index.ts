@@ -1,14 +1,22 @@
-// Block Components
-export { Blockquote } from './Blockquote';
-export { Callout } from './Callout';
-export { CodeBlock } from './CodeBlock';
-export { Heading } from './Heading';
-export { HorizontalRule } from './HorizontalRule';
-export { ListBlock } from './ListBlock';
-export { Paragraph } from './Paragraph';
+// Block Components (New Architecture)
+export { Block } from './Block';
 export { ParagraphBlock } from './ParagraphBlock';
+export { HeadingBlock } from './HeadingBlock';
+export { CodeBlockNew } from './CodeBlockNew';
+export { ListItemBlock } from './ListItemBlock';
+export { BlockRenderer } from './BlockRenderer';
 
-// Block UI Components
+// Legacy block components (moved to blocks-legacy/)
+// Re-export for compatibility during migration
+export { Blockquote } from '../blocks-legacy/Blockquote';
+export { Callout } from '../blocks-legacy/Callout';
+export { CodeBlock } from '../blocks-legacy/CodeBlock';
+export { Heading } from '../blocks-legacy/Heading';
+export { HorizontalRule } from '../blocks-legacy/HorizontalRule';
+export { ListBlock } from '../blocks-legacy/ListBlock';
+export { Paragraph } from '../blocks-legacy/Paragraph';
+
+// Legacy UI Components
 export {
   BlockWrapper,
   MarkerContainer,
@@ -16,4 +24,4 @@ export {
   getBlockContainerStyle,
   getMarkerStyle,
   getContentStyle,
-} from './BlockWrapper';
+} from '../blocks-legacy/BlockWrapper';

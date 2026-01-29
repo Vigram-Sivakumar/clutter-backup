@@ -1,18 +1,18 @@
 /**
  * BlockWrapper - Uniform container for all block elements
- * 
+ *
  * Provides consistent structure across all blocks:
  * - Same container dimensions
  * - Optional marker/icon area (left side)
  * - Content area (right side)
  * - No margins (parent handles spacing via gap)
- * 
+ *
  * Structure:
  * ┌─────────────────────────────────────────────────────────┐
  * │ [Marker Container 24×24] [Gap 8px] [Content - flex: 1] │
  * │   ├─ Icon 16px centered                                 │
  * └─────────────────────────────────────────────────────────┘
- * 
+ *
  * Indent per level = 32px (24px marker + 8px gap)
  */
 
@@ -75,10 +75,10 @@ export function BlockWrapper({
 }: BlockWrapperProps) {
   // Hierarchy indent (structural nesting)
   const hierarchyIndent = level * spacing.indent;
-  
+
   // Toggle indent (visual grouping)
   const toggleIndent = parentToggleId ? spacing.toggleIndent : 0;
-  
+
   // Total indent = both layers
   const indent = hierarchyIndent + toggleIndent;
 
@@ -104,9 +104,7 @@ export function BlockWrapper({
       }}
     >
       {marker !== undefined && <MarkerContainer>{marker}</MarkerContainer>}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        {children}
-      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
     </div>
   );
 }
@@ -151,7 +149,7 @@ export function getBlockContainerStyle(
   const hierarchyIndent = level * spacing.indent;
   const toggleIndent = parentToggleId ? spacing.toggleIndent : 0;
   const indent = hierarchyIndent + toggleIndent;
-  
+
   return `
     display: flex;
     align-items: flex-start;
@@ -159,7 +157,9 @@ export function getBlockContainerStyle(
     font-family: ${typography.fontFamily};
     font-size: ${typography.body}px;
     line-height: ${typography.lineHeightRatio};
-  `.replace(/\s+/g, ' ').trim();
+  `
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function getMarkerStyle(): string {
@@ -170,10 +170,11 @@ export function getMarkerStyle(): string {
     display: flex;
     align-items: center;
     justify-content: center;
-  `.replace(/\s+/g, ' ').trim();
+  `
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function getContentStyle(): string {
   return `flex: 1; min-width: 0;`;
 }
-

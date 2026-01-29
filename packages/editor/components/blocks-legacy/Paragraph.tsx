@@ -24,11 +24,7 @@ import type { NodeViewProps } from '@tiptap/react';
 import { typography } from '../../tokens';
 import { usePlaceholder } from '../../hooks/usePlaceholder';
 
-export function Paragraph({
-  node,
-  editor,
-  getPos,
-}: NodeViewProps) {
+export function Paragraph({ node, editor, getPos }: NodeViewProps) {
   // Canonical emptiness check (ProseMirror source of truth)
   const isEmpty = node.content.size === 0;
 

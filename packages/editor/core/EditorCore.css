@@ -176,3 +176,205 @@
 
 /* Date Mention - Notion-style relative dates (@Today, @Yesterday, etc.) */
 /* Styles are handled inline in MentionPill.tsx */
+
+/* ============================================
+ * BLOCK ARCHITECTURE (LOCKED - NON-NEGOTIABLE)
+ * ============================================
+ * 
+ * Block ≠ inline
+ * Chrome, hover zones, metadata live OUTSIDE text flow
+ * Only .block-content is editable
+ * 
+ * This architecture fixes:
+ * - Hover flicker
+ * - Chrome gap issues
+ * - Cursor contamination
+ */
+
+/* Block container */
+.block {
+  position: relative;
+}
+
+/* CONTENT - The only editable region */
+.block-content {
+  outline: none;
+  cursor: text; /* ONLY .block-content has text cursor */
+
+  /* Typography lives ONLY here */
+  font-size: 16px;
+  line-height: 1.5;
+
+  /* No margins - parent handles spacing */
+  /* No padding here unless text-specific */
+  /* Indent applied via inline style in Block.tsx */
+}
+
+/* ============================================
+ * PLACEHOLDER (APPLE NOTES / NOTION PATTERN)
+ * ============================================
+ * Shows only when block is empty
+ * Pure CSS, no JS, no re-renders
+ * Browser-native, caret-safe
+ */
+.block-content:empty::before {
+  content: attr(data-placeholder);
+  color: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Ensure only .block-content is editable */
+.editor-root {
+  cursor: default;
+}
+
+.editor-root * {
+  cursor: inherit;
+}
+
+.block-content {
+  cursor: text !important;
+}
+
+/* LEFT GUTTER */
+.block-gutter-left {
+  position: absolute;
+  top: 0;
+  left: -64px;
+  width: 64px;
+  height: 100%;
+  pointer-events: none;
+}
+
+.block-meta-slot {
+  position: absolute;
+  top: 0.25em;
+  left: 20px;
+  width: 24px;
+  height: 24px;
+  pointer-events: auto;
+}
+
+.block-hover-left {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* No longer hover target, just visual gutter */
+}
+
+/* RIGHT GUTTER */
+.block-gutter-right {
+  position: absolute;
+  top: 0;
+  right: -40px;
+  width: 40px;
+  height: 100%;
+  pointer-events: none;
+}
+
+.block-hover-right {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* No longer hover target, just visual gutter */
+}
+
+/* ============================================
+ * CHROME LAYER (GLOBAL OVERLAY)
+ * ============================================ */
+
+/* Chrome container (positioned via JS, absolute relative to editor-root) */
+.editor-chrome {
+  position: absolute; /* Anchored to editor-root, scrolls with content */
+  pointer-events: auto; /* Must capture hover for hover bridge */
+  z-index: 50;
+  /* Temporary debug background */
+  background: rgba(255, 0, 0, 0.5);
+}
+
+/* Interactive chrome layer - buttons are clickable */
+.editor-chrome-hitbox {
+  width: 32px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* pointer-events inherited from parent .editor-chrome */
+}
+
+/* Chrome button (drag handle) - using design tokens */
+.chrome-button {
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  background: transparent;
+  border: none;
+  cursor: grab;
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 120ms ease;
+  padding: 0;
+}
+
+.chrome-button:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-secondary);
+}
+
+.chrome-button:active {
+  cursor: grabbing;
+  background: var(--color-bg-active);
+}
+
+/* Buttons get pointer-events: auto (applied inline or via child classes) */
+
+/* ============================================
+ * VISUAL SELECTION RENDERING (LOCKED)
+ * ============================================
+ * Visual selection = CSS only
+ * No DOM ranges
+ * No geometry
+ * Block array order = truth
+ */
+
+/* Caret block */
+.block.is-caret {
+  background: transparent;
+}
+
+/* Range selection */
+.block.is-selected {
+  background: rgba(35, 131, 226, 0.14);
+  border-radius: 3px;
+}
+
+/* Range edges (optional polish) */
+.block.is-selected-start,
+.block.is-selected-end {
+  background: rgba(35, 131, 226, 0.18);
+}
+
+/* ============================================
+ * LIST RENDERING (FLAT MODEL)
+ * ============================================
+ * Lists & Indentation:
+ * - Flat array only (no parent/child)
+ * - Indent = visual only
+ * - Order = array order
+ * - Bullet shown via CSS
+ */
+
+.block.list-item {
+  position: relative;
+}
+
+.block.list-item .bullet {
+  position: absolute;
+  left: -24px;
+  top: 0.5em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: #000;
+}

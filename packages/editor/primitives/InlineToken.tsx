@@ -1,3 +1,19 @@
+/**
+ * InlineToken - The ONLY inline participant the editor sees
+ *
+ * RULES (NON-NEGOTIABLE):
+ * - This is the only inline box the editor sees
+ * - Cursor height = text height
+ * - Nothing inside this may affect layout flow
+ * - No flex, no padding, no hacks
+ *
+ * LOCKED LINE METRICS:
+ * - height: 1em
+ * - lineHeight: 1em
+ * - fontSize: inherit
+ * - verticalAlign: baseline
+ */
+
 import React from 'react';
 
 interface InlineTokenProps {
@@ -5,57 +21,31 @@ interface InlineTokenProps {
   as?: 'span';
 }
 
-export function InlineToken({
-  children,
-  as = 'span',
-}: InlineTokenProps) {
+export function InlineToken({ children, as = 'span' }: InlineTokenProps) {
   const Component = as;
 
   return (
     <Component
-      className="inline-token"
-      data-inline-token
       contentEditable={false}
+      className="inline-token"
       style={{
-        /* THE ONLY INLINE PARTICIPANT */
         display: 'inline-block',
         verticalAlign: 'baseline',
 
-        /* Lock line metrics */
+        /* lock line metrics */
         height: '1em',
         lineHeight: '1em',
         fontSize: 'inherit',
 
-        /* Anchor absolute visuals */
         position: 'relative',
 
         padding: 0,
         margin: 0,
         whiteSpace: 'nowrap',
+        userSelect: 'none',
       }}
     >
-      {/* WIDTH RESERVATION (layout-only) */}
-      <span
-        aria-hidden
-        style={{
-          visibility: 'hidden',
-          whiteSpace: 'nowrap',
-          pointerEvents: 'none',
-        }}
-      >
-        {children}
-      </span>
-
-      {/* VISUAL LAYER (absolute, no layout impact) */}
-      <span
-        style={{
-          position: 'absolute',
-          inset: 0,
-          pointerEvents: 'auto',
-        }}
-      >
-        {children}
-      </span>
+      {children}
     </Component>
   );
 }

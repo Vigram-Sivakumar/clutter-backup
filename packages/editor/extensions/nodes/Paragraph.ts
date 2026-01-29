@@ -9,7 +9,7 @@
 import { Node } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { TextSelection } from '@tiptap/pm/state';
-import { ParagraphBlock } from '../../components/blocks/ParagraphBlock';
+import { ParagraphBlock as ParagraphBlockLegacy } from '../../components/blocks-legacy/ParagraphBlock';
 
 // NOTE: indentBlock/outdentBlock removed - now handled via keyboard rules
 // NOTE: Arrow navigation removed - now centralized in KeyboardShortcuts.ts
@@ -131,7 +131,7 @@ export const Paragraph = Node.create({
   // Use React NodeView for rendering in editor
   // Uses ParagraphBlock wrapper which adds block handle for top-level paragraphs
   addNodeView() {
-    return ReactNodeViewRenderer(ParagraphBlock);
+    return ReactNodeViewRenderer(ParagraphBlockLegacy);
   },
 
   // Commands

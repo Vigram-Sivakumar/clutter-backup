@@ -1,44 +1,19 @@
 /**
- * Placeholder Component
- * 
- * Renders a placeholder text overlay for empty blocks.
- * Positioned absolutely over the content area.
- * 
- * Extracted from duplicated JSX across Paragraph, Heading, ListBlock components.
+ * STUB: Legacy Placeholder component
+ *
+ * This file exists only to satisfy imports in blocks-legacy/ folder.
+ * The new editor uses pure CSS placeholders instead.
+ *
+ * @deprecated - Use CSS-based placeholders in new block components
  */
 
-import React from 'react';
-import { placeholders } from '../../tokens';
-import { useEditorTheme } from '../../theme/EditorThemeContext';
-
-interface PlaceholderProps {
-  /** Custom placeholder text (defaults to "Type '/' for commands") */
-  text?: string;
-  /** Additional styles to merge (e.g., fontSize for headings) */
-  style?: React.CSSProperties;
-}
+// import React from 'react'; // Not needed for stub
 
 /**
- * Placeholder text overlay for empty focused blocks
+ * @deprecated - Legacy placeholder component for blocks-legacy/ only
  */
-export function Placeholder({ text = placeholders.default, style }: PlaceholderProps) {
-  const { colors } = useEditorTheme();
-
-  return (
-    <span
-      contentEditable={false}
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        color: colors.text.placeholder,
-        pointerEvents: 'none',
-        userSelect: 'none',
-        ...style,
-      }}
-    >
-      {text}
-    </span>
-  );
+export function Placeholder() {
+  // Legacy components in blocks-legacy/ still import this
+  // New editor doesn't use it - see EditorCore.css for CSS-based approach
+  return null;
 }
-

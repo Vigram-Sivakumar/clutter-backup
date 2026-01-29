@@ -8,4 +8,5 @@
 module.exports = {
   'require-ui-safety-wrapper': require('./require-ui-safety-wrapper'),
   'no-manual-block-create': require('./no-manual-block-create'),
+  'use-design-tokens': require('./use-design-tokens'),
 };

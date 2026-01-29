@@ -1,972 +1,128 @@
 /**
- * EditorChromeLayer - Single overlay chrome system (Notion/Craft pattern)
+ * EditorChromeLayer - Global chrome overlay (mounted once)
  *
- * ANTI-FLICKER ARCHITECTURE:
- * 1. Atomic state updates (single state object)
- * 2. GPU-accelerated positioning (transform, not top/left)
- * 3. requestAnimationFrame for smooth updates
- * 4. Centralized configuration (one place to edit)
- *
- * DOM ISOLATION (Critical for clean semantics):
- * - Chrome is mounted OUTSIDE the cursor:text container
- * - Ghost overlay pattern: pointerEvents: 'none' on root, 'auto' on buttons
- * - No contentEditable, preventDefault, or userSelect hacks needed
- * - Browser never confuses chrome with text editing context
- *
- * CRAFT-STYLE HOVER ZONES:
- * - Each block has invisible hover-only divs in gutters (data-hover-only="true")
- * - These divs extend into left (64px) and right (40px) gutter areas
- * - Always hoverable (pointerEvents: 'auto'), positioned absolutely
- * - When hovered, trigger block hover detection → chrome appears
- * - Hover zones provide continuous coverage from block → gutter → chrome
- * - No gaps, no bridge padding needed - seamless hover experience
+ * LOCKED RULES:
+ * - Mounted once, never unmounted
+ * - Direct DOM manipulation (no React re-renders)
+ * - No flicker
+ * - Chrome never touches text
+ * - Hover is block-semantic, not pixel-based
+ * - Positions ONCE per hover change via ref
  */
 
-import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import type { Editor } from '@tiptap/core';
+import { useEffect, useRef } from 'react';
+import { DotsSixVertical } from '@clutter/ui';
 import {
-  Plus,
-  MoreHorizontal,
-  X,
-  DotsSixVertical,
-  Type,
-  FileText,
-  Copy,
-  Folder,
-  Trash2,
-  ArrowUpDown,
-  Link,
-  ChevronRight,
-  ChevronLeft,
-  DropdownContainer,
-  DropdownItem,
-  DropdownSeparator,
-  DropdownHeader,
-  Input,
-  Button,
-} from '@clutter/ui';
-import { TextSelection } from '@tiptap/pm/state';
-import { useEditorTheme } from '../../theme/EditorThemeContext';
-import { spacing } from '../../tokens';
-import { formatDateTime } from '../../utils/dateFormatting';
-import { useCommandPickerNavigation } from '../../hooks/useCommandPickerNavigation';
-import { useBlockById } from '../../hooks/useBlockById';
-import { CommandList } from '../shared/CommandList';
-import { filterSlashCommands, type SlashCommand } from '../../plugins/SlashCommands';
-import { convertBlock, type BlockConversionSpec } from '../../utils/blockConversion';
+  getHoveredBlock,
+  getHoveringChrome,
+  subscribeHover,
+  setHoveringChrome,
+} from '../../state/hoverStore';
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CONFIGURATION (Single place to edit all chrome behavior)
-// ═══════════════════════════════════════════════════════════════════════════
+export function EditorChromeLayer() {
+  const chromeRef = useRef<HTMLDivElement>(null);
 
-const CHROME_CONFIG = {
-  // Timing
-  HIDE_DELAY: 150,           // ms - Grace period to move from block to chrome
-  TYPING_TIMEOUT: 300,       // ms - Hide chrome for 300ms after typing/cursor movement
-  TRANSITION_DURATION: 120,  // ms - Opacity fade duration
-  
-  // Layout
-  GUTTER_LEFT: spacing.hoverZoneLeft,   // px - Left gutter width (matches hover-only div width)
-  GUTTER_RIGHT: spacing.hoverZoneRight, // px - Right gutter width (matches hover-only div width)
-  GAP: 4,                               // px - Gap between buttons
-  
-  // Button sizes
-  BUTTON_SIZE: 24,           // px - Standard button size
-  HANDLER_WIDTH: 20,         // px - Drag handler width (narrower)
-  ICON_SIZE: 16,             // px - Icon size
-  BORDER_RADIUS: 4,          // px - Button border radius
-  
-  // Z-index
-  Z_INDEX: 10,
-} as const;
+  useEffect(() => {
+    console.log('[Chrome] Subscribing to hover changes');
+    return subscribeHover(() => {
+      console.log('[Chrome] Hover callback triggered');
+      const blockId = getHoveredBlock();
+      const chromeHovered = getHoveringChrome();
+      const el = chromeRef.current;
 
-// ═══════════════════════════════════════════════════════════════════════════
-// TYPES
-// ═══════════════════════════════════════════════════════════════════════════
+      console.log('[Chrome] State:', { blockId, chromeHovered, hasEl: !!el });
 
-interface ChromeState {
-  blockId: string | null;
-  x: number;
-  y: number;
-  width: number;
-  visible: boolean;
-}
+      if (!el) return;
 
-interface EditorChromeLayerProps {
-  editor: Editor;
-  containerRef: React.RefObject<HTMLDivElement>;
-  createdAt?: string; // ISO string from note metadata
-  updatedAt?: string; // ISO string from note metadata
-  deletedAt?: string | null; // ISO string from note metadata (null if not deleted)
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// HELPERS
-// ═══════════════════════════════════════════════════════════════════════════
-
-/**
- * Map SlashCommand to BlockConversionSpec
- * 
- * This bridges the gap between the slash command registry (UI-focused)
- * and the block conversion utility (editor-focused).
- */
-function mapCommandToSpec(command: SlashCommand): BlockConversionSpec | null {
-  switch (command.id) {
-    // Text blocks
-    case 'text':
-      return { type: 'paragraph' };
-    case 'heading1':
-      return { type: 'heading', headingLevel: 1 };
-    case 'heading2':
-      return { type: 'heading', headingLevel: 2 };
-    case 'heading3':
-      return { type: 'heading', headingLevel: 3 };
-    
-    // Lists
-    case 'bulletList':
-      return { type: 'listBlock', listType: 'bullet' };
-    case 'numberedList':
-      return { type: 'listBlock', listType: 'numbered' };
-    case 'taskList':
-      return { type: 'listBlock', listType: 'task' };
-    case 'toggleList':
-      return { type: 'listBlock', listType: 'toggle' };
-    
-    // Callouts
-    case 'quote':
-      return { type: 'blockquote' };
-    case 'calloutInfo':
-      return { type: 'callout', calloutType: 'info' };
-    case 'calloutWarning':
-      return { type: 'callout', calloutType: 'warning' };
-    case 'calloutError':
-      return { type: 'callout', calloutType: 'error' };
-    case 'calloutSuccess':
-      return { type: 'callout', calloutType: 'success' };
-    
-    // Code
-    case 'code':
-      return { type: 'codeBlock' };
-    
-    // Commands that insert rather than convert (not supported in block menu)
-    case 'divider':
-    case 'dividerWavy':
-    case 'image':
-    case 'video':
-    case 'file':
-      return null;
-    
-    default:
-      console.warn(`[mapCommandToSpec] Unknown command: ${command.id}`);
-      return null;
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// COMPONENT
-// ═══════════════════════════════════════════════════════════════════════════
-
-export function EditorChromeLayer({ editor, containerRef, createdAt, updatedAt, deletedAt }: EditorChromeLayerProps) {
-  const { colors } = useEditorTheme();
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // State
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const [chrome, setChrome] = useState<ChromeState>({
-    blockId: null,
-    x: 0,
-    y: 0,
-    width: 0,
-    visible: false,
-  });
-
-  const [isTyping, setIsTyping] = useState(false);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
-  const [selectedMenuIndex, setSelectedMenuIndex] = useState(-1); // -1 = no selection
-  const [menuView, setMenuView] = useState<'main' | 'turnInto'>('main');
-  const [searchQuery, setSearchQuery] = useState('');
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Refs
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const rafHandleRef = useRef<number | null>(null);
-  const hideTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const isOverChromeRef = useRef(false);
-  const anchorBlockPosRef = useRef<number | null>(null);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const menuContainerRef = useRef<HTMLDivElement>(null);
-  const commandListRef = useRef<HTMLDivElement>(null); // Separate ref for Turn Into command list
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Hooks
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const findBlock = useBlockById(editor);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Helpers
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const scheduleHide = useCallback(() => {
-    if (hideTimeoutRef.current) {
-      clearTimeout(hideTimeoutRef.current);
-    }
-    hideTimeoutRef.current = setTimeout(() => {
-      if (!isOverChromeRef.current && !isMenuOpen) {
-        setChrome(prev => ({ ...prev, blockId: null, visible: false }));
+      // Hide chrome only if BOTH block and chrome are not hovered
+      if (!blockId && !chromeHovered) {
+        console.log('[Chrome] Hiding chrome (both unhovered)');
+        el.style.opacity = '0';
+        return;
       }
-    }, CHROME_CONFIG.HIDE_DELAY);
-  }, [isMenuOpen]);
 
-  // Get block result with validation (common pattern)
-  const getBlockResult = useCallback(() => {
-    if (!chrome.blockId) return null;
-    const result = findBlock(chrome.blockId);
-    if (!result) return null;
-    return result;
-  }, [chrome.blockId, findBlock]);
+      // If chrome is hovered but no block ID, keep chrome visible but don't reposition
+      if (!blockId) {
+        console.log(
+          '[Chrome] Keeping chrome visible (chrome hovered, no block)'
+        );
+        return;
+      }
 
-  // Insert paragraph at position and focus
-  const insertParagraphAt = useCallback((insertPos: number) => {
-    const { state, view } = editor;
-    const newParagraph = state.schema.nodes.paragraph?.create();
-    if (!newParagraph) return false;
+      // Get editor root and hovered block
+      const root = document.querySelector('.editor-root') as HTMLElement | null;
+      const block = document.querySelector(
+        `[data-block-id="${blockId}"]`
+      ) as HTMLElement | null;
 
-    const tr = state.tr.insert(insertPos, newParagraph);
-    const cursorPos = Number(insertPos) + 1;
-    tr.setSelection(TextSelection.create(tr.doc, cursorPos));
-    
-    view.dispatch(tr);
-    view.focus();
-    return true;
-  }, [editor]);
+      console.log('[Chrome] Elements found:', {
+        hasRoot: !!root,
+        hasBlock: !!block,
+      });
 
-  // Reset menu to main view
-  const resetMenuToMain = useCallback(() => {
-    setMenuView('main');
-    setSearchQuery('');
-    setSelectedMenuIndex(-1);
+      if (!root || !block) return;
+
+      // Convert viewport coordinates to editor-root relative coordinates
+      const rootRect = root.getBoundingClientRect();
+      const blockRect = block.getBoundingClientRect();
+
+      const relativeTop = blockRect.top - rootRect.top;
+
+      console.log('[Chrome] Rects:', {
+        rootLeft: rootRect.left,
+        blockTop: blockRect.top,
+        relativeTop,
+        blockHeight: blockRect.height,
+      });
+
+      // Position chrome in center of left gutter
+      const GUTTER_WIDTH = 64; // Left gutter is 64px wide
+      const CHROME_OFFSET = 32; // Center chrome in gutter
+
+      // Direct DOM manipulation (no React re-render)
+      el.style.opacity = '1';
+      el.style.position = 'absolute'; // Relative to editor-root
+      el.style.top = `${relativeTop}px`;
+      el.style.left = `${-GUTTER_WIDTH + CHROME_OFFSET}px`; // Simple gutter math
+      el.style.height = `${blockRect.height}px`;
+
+      console.log('[Chrome] Applied styles:', {
+        position: el.style.position,
+        top: el.style.top,
+        left: el.style.left,
+        opacity: el.style.opacity,
+      });
+    });
   }, []);
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // Hover Detection
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const handleMouseMove = useCallback((e: MouseEvent) => {
-    // Don't update chrome position while menu is open - keeps chrome locked on menu block
-    if (isMenuOpen) return;
-
-    // Cancel any pending operations
-    if (rafHandleRef.current) {
-      cancelAnimationFrame(rafHandleRef.current);
-    }
-    if (hideTimeoutRef.current) {
-      clearTimeout(hideTimeoutRef.current);
-      hideTimeoutRef.current = null;
-    }
-
-    // Find block under cursor
-    const target = document.elementFromPoint(e.clientX, e.clientY);
-    const blockElement = target?.closest('[data-block-id]') as HTMLElement | null;
-    const blockId = blockElement?.getAttribute('data-block-id');
-
-    if (!blockId || !blockElement) {
-      scheduleHide();
-      return;
-    }
-
-    // Use RAF to batch positioning with next paint
-    rafHandleRef.current = requestAnimationFrame(() => {
-      const rect = blockElement.getBoundingClientRect();
-      const containerRect = containerRef.current?.getBoundingClientRect();
-      
-      if (!containerRect) return;
-
-      // Atomic state update prevents flicker
-      // Skip update if still hovering the same visible block (performance optimization)
-      setChrome(prev => {
-        if (prev.blockId === blockId && prev.visible) return prev;
-        
-        return {
-          blockId,
-          x: rect.left - containerRect.left,
-          y: rect.top - containerRect.top,
-          width: rect.width,
-          visible: true,
-        };
-      });
-    });
-  }, [isMenuOpen, containerRef, scheduleHide]);
-
-  const handleMouseLeave = useCallback(() => {
-    if (rafHandleRef.current) {
-      cancelAnimationFrame(rafHandleRef.current);
-    }
-    scheduleHide();
-  }, [scheduleHide]);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Event Listeners
-  // ─────────────────────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    container.addEventListener('mousemove', handleMouseMove);
-    container.addEventListener('mouseleave', handleMouseLeave);
-
-    return () => {
-      container.removeEventListener('mousemove', handleMouseMove);
-      container.removeEventListener('mouseleave', handleMouseLeave);
-      if (rafHandleRef.current) cancelAnimationFrame(rafHandleRef.current);
-      if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-    };
-  }, [containerRef, handleMouseMove, handleMouseLeave]);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Typing Detection
-  // ─────────────────────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    const handleUpdate = () => {
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-
-      setIsTyping(true);
-
-      typingTimeoutRef.current = setTimeout(() => {
-        setIsTyping(false);
-      }, CHROME_CONFIG.TYPING_TIMEOUT);
-    };
-
-    editor.on('update', handleUpdate);
-
-    return () => {
-      editor.off('update', handleUpdate);
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-    };
-  }, [editor]);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Hide Chrome When Menu Closes
-  // ─────────────────────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    // When menu closes, hide chrome so user must hover to see it again
-    if (!isMenuOpen) {
-      setChrome(prev => ({ ...prev, visible: false }));
-    }
-  }, [isMenuOpen]);
-
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Chrome Actions
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const handleInsertBelow = useCallback((e?: React.MouseEvent) => {
-    e?.preventDefault();
-    e?.stopPropagation();
-
-    const result = getBlockResult();
-    if (!result) return;
-
-    const { pos: blockPos, node: blockNode } = result;
-    const insertPos: number = Number(blockPos) + Number(blockNode.nodeSize);
-    
-    insertParagraphAt(insertPos);
-  }, [getBlockResult, insertParagraphAt]);
-
-  const handleBlockSelect = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    const result = getBlockResult();
-    if (!result) return;
-
-    const blockPos = result.pos + 1; // Position inside the block
-    const { state, view } = editor;
-
-    if (e.shiftKey && anchorBlockPosRef.current !== null) {
-      // Range selection
-      const from = Math.min(anchorBlockPosRef.current, blockPos);
-      const to = Math.max(anchorBlockPosRef.current, blockPos);
-      const rangeSelection = TextSelection.create(state.doc, from, to);
-      view.dispatch(state.tr.setSelection(rangeSelection));
-    } else {
-      // Single block selection
-      anchorBlockPosRef.current = blockPos;
-      const pointSelection = TextSelection.create(state.doc, blockPos);
-      view.dispatch(state.tr.setSelection(pointSelection));
-    }
-
-    // Don't blur editor - maintain focus for keyboard handling
-    // Blurring breaks slash command Enter key and other keyboard interactions
-  }, [getBlockResult, editor]);
-
-  const handleOpenMenu = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    
-    if (!editor) return;
-    
-    // Toggle menu
-    if (isMenuOpen) {
-      setIsMenuOpen(false);
-      return;
-    }
-    
-    if (!menuButtonRef.current) return;
-    
-    const buttonRect = menuButtonRef.current.getBoundingClientRect();
-    const menuWidth = 240; // Standard dropdown width
-    const gap = 8; // Gap between button and menu
-    
-    // Position menu to the LEFT of the button
-    setMenuPosition({
-      top: buttonRect.top,
-      left: buttonRect.left - menuWidth - gap,
-    });
-    
-    // Don't blur editor - maintain focus for keyboard handling
-    // The caret will be hidden by CSS when menu is open (via isMenuOpen state)
-    
-    setIsMenuOpen(true);
-    setSelectedMenuIndex(-1); // Reset selection when menu opens
-  }, [isMenuOpen, editor]);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Block Menu Actions
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const handleTurnInto = useCallback(() => {
-    if (!chrome.blockId) return;
-    
-    // Switch to Turn Into view
-    setMenuView('turnInto');
-    setSearchQuery(''); // Reset search
-    setSelectedMenuIndex(-1); // Reset main menu selection
-  }, [chrome.blockId]);
-
-  const handleBackToMenu = useCallback(() => {
-    resetMenuToMain();
-  }, [resetMenuToMain]);
-
-  const handleSlashCommandSelect = useCallback((command: SlashCommand) => {
-    if (!chrome.blockId) return;
-
-    // Map SlashCommand to BlockConversionSpec
-    const spec = mapCommandToSpec(command);
-    if (!spec) {
-      console.warn(`[BlockOptionsMenu] Cannot convert command: ${command.id}`);
-      return;
-    }
-
-    // Convert the block by ID (not cursor position!)
-    convertBlock(editor, chrome.blockId, spec);
-
-    // Close menu and reset view
-    setIsMenuOpen(false);
-    resetMenuToMain();
-  }, [chrome.blockId, editor, resetMenuToMain]);
-
-  const handleAddDescription = useCallback(() => {
-    console.log('Add description for block:', chrome.blockId);
-    setIsMenuOpen(false);
-    // TODO: Implement add description
-  }, [chrome.blockId]);
-
-  const handleDuplicate = useCallback(() => {
-    console.log('Duplicate block:', chrome.blockId);
-    setIsMenuOpen(false);
-    // TODO: Implement duplicate block
-  }, [chrome.blockId]);
-
-  const handleMoveTo = useCallback(() => {
-    console.log('Move to for block:', chrome.blockId);
-    setIsMenuOpen(false);
-    // TODO: Implement move to menu
-  }, [chrome.blockId]);
-
-  const handleDelete = useCallback(() => {
-    const result = getBlockResult();
-    if (!result) return;
-
-    const { pos, node } = result;
-    const { state, view } = editor;
-    const from = pos;
-    const to = pos + node.nodeSize;
-    const tr = state.tr.delete(from, to);
-    view.dispatch(tr);
-    // Don't focus - user must click to focus manually
-    
-    setIsMenuOpen(false);
-  }, [getBlockResult, editor]);
-
-  const handleInsertAbove = useCallback(() => {
-    const result = getBlockResult();
-    if (!result) return;
-
-    const blockPos = result.pos;
-    insertParagraphAt(blockPos);
-    
-    setIsMenuOpen(false);
-  }, [getBlockResult, insertParagraphAt]);
-
-  const handleInsertBelowFromMenu = useCallback(() => {
-    handleInsertBelow(); // No event needed - it's optional now (also hides chrome)
-    setIsMenuOpen(false);
-  }, [handleInsertBelow]);
-
-  const handleCopyLink = useCallback(() => {
-    console.log('Copy link to block:', chrome.blockId);
-    setIsMenuOpen(false);
-    // TODO: Implement copy link to block
-  }, [chrome.blockId]);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Get Block Timestamps
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const getBlockTimestamps = useCallback(() => {
-    const result = getBlockResult();
-    if (!result) return { createdAt: null, updatedAt: null };
-
-    return {
-      createdAt: result.node.attrs.createdAt || null,
-      updatedAt: result.node.attrs.updatedAt || null,
-    };
-  }, [getBlockResult]);
-
-  const blockTimestamps = getBlockTimestamps();
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Keyboard Navigation Modes
-  // ─────────────────────────────────────────────────────────────────────────
-
-  // Explicit keyboard mode flags for clarity and maintainability
-  // Defined here before hooks that depend on them
-  const isMainMenuKeyboardActive = isMenuOpen && menuView === 'main';
-  const isTurnIntoKeyboardActive = isMenuOpen && menuView === 'turnInto';
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Turn Into View State (Command Picker)
-  // ─────────────────────────────────────────────────────────────────────────
-
-  // Filter slash commands based on search query
-  // Also exclude commands that can't be converted (dividers, media)
-  const filteredCommands = useMemo(() => {
-    const allCommands = filterSlashCommands(searchQuery);
-    
-    // Exclude insert-only commands that can't convert existing blocks
-    const excludedCommands = ['divider', 'dividerWavy', 'image', 'video', 'file'];
-    
-    return allCommands.filter(cmd => !excludedCommands.includes(cmd.id));
-  }, [searchQuery]);
-
-  // Convert SlashCommand to CommandItem format for CommandList
-  const commandItems = useMemo(() => {
-    return filteredCommands.map((cmd: SlashCommand) => ({
-      id: cmd.id,
-      title: cmd.title,
-      description: cmd.description,
-      icon: cmd.icon,
-      group: cmd.group,
-    }));
-  }, [filteredCommands]);
-
-  // Keyboard navigation for TURN INTO view
-  // Note: Must be defined after isMainMenuKeyboardActive/isTurnIntoKeyboardActive
-  const { 
-    selectedIndex: commandSelectedIndex, 
-    setSelectedIndex: setCommandSelectedIndex,
-    hasKeyboardNavigatedRef, // Hook tracks keyboard usage internally
-  } = useCommandPickerNavigation({
-      isActive: isTurnIntoKeyboardActive,
-      itemCount: commandItems.length,
-      onSelect: (index) => {
-        const command = filteredCommands[index];
-        if (command) {
-          handleSlashCommandSelect(command);
-        }
-      },
-      containerRef: commandListRef, // Use separate ref to exclude Back button
-    });
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Chrome Container Handlers
-  // ─────────────────────────────────────────────────────────────────────────
-
-  const chromeContainerHandlers = {
-    onMouseEnter: () => {
-      isOverChromeRef.current = true;
-      if (hideTimeoutRef.current) {
-        clearTimeout(hideTimeoutRef.current);
-        hideTimeoutRef.current = null;
-      }
-    },
-    onMouseLeave: () => {
-      isOverChromeRef.current = false;
-      scheduleHide();
-    },
+  const handleChromeClick = () => {
+    const blockId = getHoveredBlock();
+    if (!blockId) return;
+    console.log('[Chrome] Click: openBlockMenu', blockId);
+    // TODO: openBlockMenu(blockId)
   };
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Styles
-  // ─────────────────────────────────────────────────────────────────────────
-
-  // Show chrome when hovering (and not typing) OR when menu is open
-  const shouldShow = (chrome.visible && !isTyping) || isMenuOpen;
-  
-  // Show dismiss icon when menu is open
-  const shouldShowDismissIcon = isMenuOpen;
-
-  const baseButtonStyle: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: 'none',
-    background: 'transparent',
-    borderRadius: CHROME_CONFIG.BORDER_RADIUS,
-    color: colors.text.secondary,
-    transition: `background-color ${CHROME_CONFIG.TRANSITION_DURATION}ms ease`,
-  };
-
-  const buttonHoverHandlers = {
-    onMouseEnter: (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.currentTarget.style.backgroundColor = colors.background.hover;
-    },
-    onMouseLeave: (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.currentTarget.style.backgroundColor = 'transparent';
-    },
-  };
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Keyboard Navigation
-  // ─────────────────────────────────────────────────────────────────────────
-
-  // Count total actionable menu items (excludes DropdownHeaders and DropdownSeparators)
-  const totalMenuItems = 8; // Turn into, Add description, Duplicate, Move to, Delete, Insert above, Insert below, Copy link
-
-  // Keyboard handler for MAIN MENU navigation
-  useEffect(() => {
-    if (!isMainMenuKeyboardActive) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        event.stopPropagation();
-        setSelectedMenuIndex((prev) => {
-          const newIndex = prev === -1 ? 0 : (prev + 1) % totalMenuItems;
-          return newIndex;
-        });
-      }
-
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        event.stopPropagation();
-        setSelectedMenuIndex((prev) => {
-          const newIndex = prev === -1 ? totalMenuItems - 1 : (prev - 1 + totalMenuItems) % totalMenuItems;
-          return newIndex;
-        });
-      }
-
-      if (event.key === 'Enter' && selectedMenuIndex !== -1) {
-        event.preventDefault();
-        event.stopPropagation();
-        
-        // Execute the action based on selectedMenuIndex
-        const actions = [
-          handleTurnInto,
-          handleAddDescription,
-          handleDuplicate,
-          handleMoveTo,
-          handleDelete,
-          handleInsertAbove,
-          handleInsertBelowFromMenu,
-          handleCopyLink,
-        ];
-        
-        actions[selectedMenuIndex]?.();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [
-    isMainMenuKeyboardActive,
-    selectedMenuIndex,
-    totalMenuItems,
-    handleTurnInto,
-    handleAddDescription,
-    handleDuplicate,
-    handleMoveTo,
-    handleDelete,
-    handleInsertAbove,
-    handleInsertBelowFromMenu,
-    handleCopyLink,
-  ]);
-
-  // Auto-scroll selected item into view (ONLY for main menu)
-  useEffect(() => {
-    if (!isMainMenuKeyboardActive || selectedMenuIndex === -1 || !menuContainerRef.current) return;
-
-    const items = menuContainerRef.current.querySelectorAll('button');
-    const selectedItem = items[selectedMenuIndex];
-
-    if (selectedItem) {
-      selectedItem.scrollIntoView({
-        block: 'nearest',
-        behavior: 'smooth',
-      });
-    }
-  }, [isMainMenuKeyboardActive, selectedMenuIndex]);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Render
-  // ─────────────────────────────────────────────────────────────────────────
 
   return (
     <div
+      ref={chromeRef}
+      className="editor-chrome"
       style={{
-        position: 'absolute',
-        inset: 0,
-        pointerEvents: 'none',
-        zIndex: CHROME_CONFIG.Z_INDEX,
+        opacity: 0,
+        transition: 'opacity 120ms ease',
       }}
+      onMouseEnter={() => setHoveringChrome(true)}
+      onMouseLeave={() => setHoveringChrome(false)}
     >
-      {/* Left Chrome */}
-      <div
-        {...chromeContainerHandlers}
-        style={{
-          position: 'absolute',
-          display: 'flex',
-          alignItems: 'center',
-          gap: CHROME_CONFIG.GAP,
-          transform: `translate(${chrome.x - CHROME_CONFIG.GUTTER_LEFT}px, ${chrome.y}px)`,
-          opacity: shouldShow ? 1 : 0,
-          pointerEvents: shouldShow ? 'auto' : 'none',
-          transition: `opacity ${CHROME_CONFIG.TRANSITION_DURATION}ms ease`,
-        }}
-      >
+      <div className="editor-chrome-hitbox">
         <button
-          onClick={handleInsertBelow}
-          onMouseDown={(e) => e.preventDefault()}
-          {...buttonHoverHandlers}
-          style={{
-            ...baseButtonStyle,
-            width: CHROME_CONFIG.BUTTON_SIZE,
-            height: CHROME_CONFIG.BUTTON_SIZE,
-            // cursor: 'pointer',
-          }}
-          aria-label="Insert block below"
+          className="chrome-button"
+          onMouseDown={(e) => e.preventDefault()} // 🔒 CRITICAL: prevent focus/selection loss
+          onClick={handleChromeClick}
+          title="Drag to move"
         >
-          <Plus size={CHROME_CONFIG.ICON_SIZE} />
-        </button>
-
-        <button
-          onClick={handleBlockSelect}
-          onMouseDown={(e) => e.preventDefault()}
-          {...buttonHoverHandlers}
-          style={{
-            ...baseButtonStyle,
-            width: CHROME_CONFIG.HANDLER_WIDTH,
-            height: CHROME_CONFIG.BUTTON_SIZE,
-            // cursor: 'grab',
-          }}
-          aria-label="Select block"
-        >
-          <DotsSixVertical size={CHROME_CONFIG.ICON_SIZE} weight="bold" />
+          <DotsSixVertical size={16} weight="bold" />
         </button>
       </div>
-
-      {/* Right Chrome */}
-      <div
-        {...chromeContainerHandlers}
-        style={{
-          position: 'absolute',
-          display: 'flex',
-          alignItems: 'center',
-          transform: `translate(${chrome.x + chrome.width}px, ${chrome.y}px)`,
-          opacity: shouldShow ? 1 : 0,
-          pointerEvents: shouldShow ? 'auto' : 'none',
-          transition: `opacity ${CHROME_CONFIG.TRANSITION_DURATION}ms ease`,
-        }}
-      >
-        <button
-          ref={menuButtonRef}
-          onClick={handleOpenMenu}
-          onMouseDown={(e) => e.preventDefault()}
-          {...buttonHoverHandlers}
-          style={{
-            ...baseButtonStyle,
-            width: CHROME_CONFIG.BUTTON_SIZE,
-            height: CHROME_CONFIG.BUTTON_SIZE,
-            // cursor: 'pointer',
-          }}
-          aria-label={shouldShowDismissIcon ? 'Close menu' : 'Block options'}
-        >
-          {shouldShowDismissIcon ? (
-            <X size={CHROME_CONFIG.ICON_SIZE} weight="bold" />
-          ) : (
-            <MoreHorizontal size={CHROME_CONFIG.ICON_SIZE} weight="bold" />
-          )}
-        </button>
-      </div>
-
-      {/* Block Options Menu */}
-      {isMenuOpen && menuPosition && (
-        <DropdownContainer
-          isOpen={isMenuOpen}
-          position={menuPosition}
-          onClose={() => {
-            setIsMenuOpen(false);
-            resetMenuToMain();
-            // Schedule hide check when menu closes (will hide if not hovering chrome)
-            scheduleHide();
-          }}
-        >
-          <div ref={menuContainerRef}>
-            {menuView === 'main' ? (
-              // Main menu view
-              <>
-                <DropdownItem
-                  icon={<Type size={16} />}
-                  label="Turn into"
-                  trailing={<ChevronRight size={14} />}
-                  onClick={handleTurnInto}
-                  isSelected={selectedMenuIndex === 0}
-                  onMouseEnter={() => setSelectedMenuIndex(0)}
-                />
-                <DropdownItem
-                  icon={<FileText size={16} />}
-                  label="Add a description"
-                  onClick={handleAddDescription}
-                  isSelected={selectedMenuIndex === 1}
-                  onMouseEnter={() => setSelectedMenuIndex(1)}
-                />
-
-                <DropdownSeparator />
-
-                <DropdownItem
-                  icon={<Copy size={16} />}
-                  label="Duplicate"
-                  onClick={handleDuplicate}
-                  isSelected={selectedMenuIndex === 2}
-                  onMouseEnter={() => setSelectedMenuIndex(2)}
-                />
-                <DropdownItem
-                  icon={<Folder size={16} />}
-                  label="Move to"
-                  onClick={handleMoveTo}
-                  isSelected={selectedMenuIndex === 3}
-                  onMouseEnter={() => setSelectedMenuIndex(3)}
-                />
-                <DropdownItem
-                  icon={<Trash2 size={16} />}
-                  label="Delete"
-                  onClick={handleDelete}
-                  isSelected={selectedMenuIndex === 4}
-                  onMouseEnter={() => setSelectedMenuIndex(4)}
-                />
-
-                <DropdownSeparator />
-
-                <DropdownItem
-                  icon={<ArrowUpDown size={16} />}
-                  label="Insert block above"
-                  onClick={handleInsertAbove}
-                  isSelected={selectedMenuIndex === 5}
-                  onMouseEnter={() => setSelectedMenuIndex(5)}
-                />
-                <DropdownItem
-                  icon={<ArrowUpDown size={16} />}
-                  label="Insert block below"
-                  onClick={handleInsertBelowFromMenu}
-                  isSelected={selectedMenuIndex === 6}
-                  onMouseEnter={() => setSelectedMenuIndex(6)}
-                />
-                <DropdownItem
-                  icon={<Link size={16} />}
-                  label="Copy link to block"
-                  onClick={handleCopyLink}
-                  isSelected={selectedMenuIndex === 7}
-                  onMouseEnter={() => setSelectedMenuIndex(7)}
-                />
-
-                <DropdownSeparator />
-
-                <DropdownHeader 
-                  label={`Created: ${blockTimestamps.createdAt ? formatDateTime(new Date(blockTimestamps.createdAt)) : 'N/A'}`} 
-                  hint="" 
-                />
-                <DropdownHeader 
-                  label={`Last edited: ${blockTimestamps.updatedAt ? formatDateTime(new Date(blockTimestamps.updatedAt)) : 'N/A'}`} 
-                  hint="" 
-                />
-              </>
-            ) : (
-              // Turn Into view (command picker)
-              <>
-                <div style={{ 
-                  display: 'flex', 
-                  flexDirection: 'column',
-                  alignItems: 'flex-start', 
-                  gap: '4px',
-                  // marginBottom: '8px',
-                  }}>
-                  <Button 
-                    variant="tertiary" 
-                    onClick={handleBackToMenu}
-                    icon={<ChevronLeft size={16} />}
-                  />
-                  
-                  {/* <Input
-                    autoFocus
-                    placeholder="Search block types..."
-                    value={searchQuery}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
-                  /> */}
-                </div>
-
-                <div ref={commandListRef}>
-                  <CommandList
-                    items={commandItems}
-                    selectedIndex={commandSelectedIndex}
-                    onSelect={(index) => {
-                      const command = filteredCommands[index];
-                      if (command) {
-                        handleSlashCommandSelect(command);
-                      }
-                    }}
-                    onItemHover={(index) => {
-                      // Gate hover updates after keyboard navigation starts (ownership enforcement)
-                      if (hasKeyboardNavigatedRef.current) return;
-                      setCommandSelectedIndex(index);
-                    }}
-                    showGroups={searchQuery === ''}
-                    groupLabels={{
-                      text: 'Basic Blocks',
-                      lists: 'Lists',
-                      media: 'Media',
-                      callouts: 'Callouts',
-                    }}
-                  />
-                </div>
-              </>
-            )}
-          </div>
-        </DropdownContainer>
-      )}
     </div>
   );
 }

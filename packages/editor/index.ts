@@ -26,6 +26,9 @@ export type {
 export { EditorCore } from './core/EditorCore';
 export type { EditorCoreHandle } from './core/EditorCore';
 
+// New block-first editor
+export { EditorRoot } from './components/EditorRoot';
+
 // Extensions: Nodes
 export { Document } from './extensions/nodes/Document';
 export { Text } from './extensions/nodes/Text';
@@ -74,14 +77,14 @@ export {
   getBlockContainerStyle,
   getMarkerStyle,
   getContentStyle,
-} from './components/blocks/BlockWrapper';
-export { Paragraph as ParagraphComponent } from './components/blocks/Paragraph';
-export { Heading as HeadingComponent } from './components/blocks/Heading';
-export { ListBlock as ListBlockComponent } from './components/blocks/ListBlock';
-export { Blockquote as BlockquoteComponent } from './components/blocks/Blockquote';
-export { CodeBlock as CodeBlockComponent } from './components/blocks/CodeBlock';
-export { HorizontalRule as HorizontalRuleComponent } from './components/blocks/HorizontalRule';
-export { Callout as CalloutComponent } from './components/blocks/Callout';
+} from './components/blocks-legacy/BlockWrapper';
+export { Paragraph as ParagraphComponent } from './components/blocks-legacy/Paragraph';
+export { Heading as HeadingComponent } from './components/blocks-legacy/Heading';
+export { ListBlock as ListBlockComponent } from './components/blocks-legacy/ListBlock';
+export { Blockquote as BlockquoteComponent } from './components/blocks-legacy/Blockquote';
+export { CodeBlock as CodeBlockComponent } from './components/blocks-legacy/CodeBlock';
+export { HorizontalRule as HorizontalRuleComponent } from './components/blocks-legacy/HorizontalRule';
+export { Callout as CalloutComponent } from './components/blocks-legacy/Callout';
 export { EditorErrorFallback } from './components/shared/EditorErrorFallback';
 
 // Utils

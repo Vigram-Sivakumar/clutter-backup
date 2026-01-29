@@ -1,4 +1,4 @@
 // Shared Components
 export { CommandList } from './CommandList';
 export { EditorErrorFallback } from './EditorErrorFallback';
-export { Placeholder } from './Placeholder';
+export { Placeholder } from './Placeholder'; // Stub for blocks-legacy/ compatibility

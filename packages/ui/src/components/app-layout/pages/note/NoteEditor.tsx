@@ -12,8 +12,8 @@ import { AppShell } from '../../layout/AppLayout';
 import { PageTitleSection } from '../../shared/content-header';
 import { PageContent } from '../../shared/page-content';
 import { TitleInputHandle } from '../../shared/content-header/title';
-import { TipTapWrapper, TipTapWrapperHandle } from './TipTapWrapper';
-import { useEditorContext } from './useEditorContext';
+// eslint-disable-next-line no-restricted-imports -- Temporary during editor rebuild
+import { EditorRoot } from '@clutter/editor';
 import { EmojiTray } from '../../shared/emoji';
 import { MarkdownShortcuts } from '../../../ui-modals';
 import {
@@ -368,10 +368,8 @@ export const NoteEditor = ({
   const isSidebarCollapsed = preferences.sidebarCollapsed;
 
   const { colors, toggleMode } = useTheme();
-  const editorContext = useEditorContext();
   const noteBackgroundColor = colors.background.default; // Change this one line to update everywhere
   const keyboardButtonRef = useRef<HTMLDivElement>(null);
-  const editorRef = useRef<TipTapWrapperHandle>(null);
   const titleInputRef = useRef<TitleInputHandle>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const addEmojiButtonRef = useRef<HTMLButtonElement>(null);
@@ -434,23 +432,23 @@ export const NoteEditor = ({
   }, [mainView.type, mainView.folderId, mainView.source, folders]);
 
   // Scroll to target block when note is loaded
-  useEffect(() => {
-    if (
-      targetBlockId &&
-      currentNoteId &&
-      currentNote &&
-      mainView.type === 'editor'
-    ) {
-      // Small delay to ensure the editor content is fully rendered
-      const timer = setTimeout(() => {
-        editorRef.current?.scrollToBlock(targetBlockId, true);
-        // Clear targetBlockId after scrolling
-        setTargetBlockId(null);
-      }, 100);
+  // TODO: Re-implement with new block architecture
+  // useEffect(() => {
+  //   if (
+  //     targetBlockId &&
+  //     currentNoteId &&
+  //     currentNote &&
+  //     mainView.type === 'editor'
+  //   ) {
+  //     // Small delay to ensure the editor content is fully rendered
+  //     const timer = setTimeout(() => {
+  //       // TODO: Scroll to block in new editor
+  //       setTargetBlockId(null);
+  //     }, 100);
 
-      return () => clearTimeout(timer);
-    }
-  }, [targetBlockId, currentNoteId, currentNote, mainView.type]);
+  //     return () => clearTimeout(timer);
+  //   }
+  // }, [targetBlockId, currentNoteId, currentNote, mainView.type]);
 
   const handleToggleFavorite = useCallback(() => {
     setIsFavorite((prev) => {
@@ -1667,7 +1665,9 @@ export const NoteEditor = ({
                 setTitle(value);
                 debouncedSave({ title: value });
               }}
-              onTitleEnter={() => editorRef.current?.focus()}
+              onTitleEnter={() => {
+                // TODO: Focus first block in new editor
+              }}
               dailyNoteDate={currentNote?.dailyNoteDate}
               readOnlyTitle={isDailyNote} // ✅ Only daily notes have read-only titles
               selectedEmoji={selectedEmoji}
@@ -1724,59 +1724,7 @@ export const NoteEditor = ({
                   filter: isSwitchingNote ? 'blur(0.2px)' : 'none',
                 }}
               >
-                <TipTapWrapper
-                  key={currentNoteId} // Force full remount on note change
-                  noteId={currentNoteId}
-                  ref={editorRef}
-                  value={currentNote?.content}
-                  autoFocus={false}
-                  onChange={(value) => {
-                    // Save content directly to state (synchronous, local-only)
-                    updateNoteContent(currentNoteId, value);
-                  }}
-                  onTagClick={handleShowTagFilter}
-                  onNavigate={handleNavigate}
-                  onTagsChange={(extractedTags) => {
-                    // Merge extracted tags from editor with existing metadata tags
-                    setTags((prevTags) => {
-                      // Create a map of extracted tags (from editor) - case insensitive
-                      const extractedLowerMap = new Map(
-                        extractedTags.map((tag) => [tag.toLowerCase(), tag])
-                      );
-
-                      // Find tags that were added via "+ Add tag" button (not in editor)
-                      const metadataOnlyTags = prevTags.filter(
-                        (tag) => !extractedLowerMap.has(tag.toLowerCase())
-                      );
-
-                      // Merge: extracted tags from editor + metadata-only tags
-                      const mergedTags = [
-                        ...extractedTags,
-                        ...metadataOnlyTags,
-                      ];
-
-                      // Deduplicate (case-insensitive) - keep first occurrence
-                      const deduped: string[] = [];
-                      const seenLower = new Set<string>();
-                      for (const tag of mergedTags) {
-                        const lowerTag = tag.toLowerCase();
-                        if (!seenLower.has(lowerTag)) {
-                          seenLower.add(lowerTag);
-                          deduped.push(tag);
-                        }
-                      }
-
-                      // Update store immediately so sidebar updates instantly
-                      if (currentNoteId) {
-                        updateNoteMeta(currentNoteId, { tags: deduped });
-                      }
-
-                      return deduped;
-                    });
-                  }}
-                  isFrozen={isSwitchingNote}
-                  editorContext={editorContext}
-                />
+                <EditorRoot />
               </div>
             </PageContent>
           </>
